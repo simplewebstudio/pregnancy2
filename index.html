@@ -1,0 +1,491 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+    <title>Pregnancy Test Scanner</title>
+    <style>
+        /* --- RESET & BASE STYLES --- */
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+            user-select: none;
+            -webkit-user-select: none;
+            -webkit-tap-highlight-color: transparent;
+        }
+
+        body {
+            /* Background image */
+            background-image: url('https://i.ibb.co/LmS6b40/pink-flower-arrangement.webp');
+            background-size: cover; 
+            background-repeat: no-repeat;
+            background-position: center;
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+            height: 100vh;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            overflow: hidden;
+            color: white;
+            position: relative;
+        }
+
+        /* --- BACKGROUND OVERLAY (Initially Hidden) --- */
+        .bg-overlay {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background-color: rgba(0, 0, 0, 0.65); /* Dark semi-transparent */
+            backdrop-filter: blur(8px); /* Match the card's blur */
+            opacity: 0;
+            transition: opacity 0.5s ease;
+            z-index: 2; /* Behind the results, in front of the background */
+            pointer-events: none;
+        }
+
+        body.show-overlay .bg-overlay {
+            opacity: 1;
+        }
+
+        /* --- APP CONTAINER --- */
+        #app {
+            position: relative;
+            width: 100%;
+            height: 100%;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            text-align: center;
+            z-index: 3; /* Above the overlay */
+        }
+
+        /* --- SCANNER SCREEN --- */
+        .screen {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            transition: opacity 0.5s ease;
+            padding: 20px;
+        }
+
+        .hidden {
+            opacity: 0;
+            pointer-events: none;
+            z-index: -1;
+        }
+
+        /* --- SEMI-TRANSPARENT CARD --- */
+        .scanner-card {
+            background-color: rgba(0, 0, 0, 0.65); /* Dark semi-transparent background */
+            backdrop-filter: blur(8px); /* Subtle blur for better readability */
+            padding: 30px 20px;
+            border-radius: 30px;
+            width: 95%;
+            max-width: 400px;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 20px; /* Space between elements */
+            box-shadow: 0 10px 30px rgba(0,0,0,0.3);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+        }
+
+        /* --- PROGRESS BAR --- */
+        .progress-container {
+            width: 100%;
+            height: 8px;
+            background-color: rgba(255, 255, 255, 0.2);
+            border-radius: 4px;
+            overflow: hidden;
+            opacity: 0;
+            transition: opacity 0.3s ease;
+            margin-bottom: 5px;
+        }
+
+        .progress-bar {
+            height: 100%;
+            width: 0%;
+            background-color: #00ffff;
+            border-radius: 4px;
+            transition: width 0.1s linear;
+        }
+
+        /* Instructions Text */
+        .instruction {
+            font-size: 1.3rem;
+            font-weight: 600;
+            color: #ffffff;
+            text-shadow: 0 0 10px rgba(0, 0, 0, 0.5);
+            transition: opacity 0.3s ease;
+            margin-bottom: 10px;
+        }
+
+        /* Fingerprint Area */
+        .fingerprint-wrapper {
+            position: relative;
+            width: 100%;
+            /* Constrain height to keep animation tight */
+            height: 350px; 
+            cursor: pointer;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+        }
+
+        .fingerprint-img {
+            width: 100%;
+            height: 100%;
+            object-fit: contain;
+            opacity: 0.85;
+            transition: transform 0.1s, opacity 0.8s ease-out;
+            filter: drop-shadow(0 0 5px rgba(255, 255, 255, 0.3));
+        }
+
+        .fingerprint-img.fade-out {
+            opacity: 0;
+        }
+
+        /* Active State (Pressed) */
+        .fingerprint-wrapper:active .fingerprint-img,
+        .fingerprint-wrapper.scanning .fingerprint-img {
+            transform: scale(0.98);
+            filter: drop-shadow(0 0 15px rgba(0, 200, 255, 0.6));
+        }
+
+        /* Scanning Beam */
+        .scan-beam {
+            position: absolute;
+            top: 15%; /* Start slightly inside */
+            left: 10%; /* Constrain width slightly */
+            width: 80%;
+            height: 6px;
+            background: #00ffff;
+            box-shadow: 0 0 15px #00ffff, 0 0 30px #00ffff;
+            opacity: 0;
+            z-index: 10;
+            pointer-events: none;
+            border-radius: 50%;
+            transition: opacity 0.3s;
+        }
+
+        .scanning .scan-beam {
+            opacity: 1;
+            animation: scanMove 1.5s linear infinite;
+        }
+
+        /* Adjusted animation to stay within the fingerprint image area */
+        @keyframes scanMove {
+            0% { top: 15%; opacity: 0; }
+            10% { opacity: 1; }
+            90% { opacity: 1; }
+            100% { top: 85%; opacity: 0; }
+        }
+
+        /* --- RESULT SCREEN --- */
+        .congrats-text {
+            font-size: 2.5rem;
+            font-weight: 800;
+            color: #fff;
+            text-shadow:
+                0 0 5px #fff,
+                0 0 10px #fff,
+                0 0 20px #ff00de,
+                0 0 30px #ff00de;
+            margin-bottom: 30px;
+            animation: popIn 0.8s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+        }
+
+        /* CSS Pregnancy Test Stick */
+        .test-device {
+            position: relative;
+            width: 300px;
+            height: 60px;
+            background: #f0f0f0;
+            border-radius: 30px;
+            display: flex;
+            align-items: center;
+            box-shadow:
+                inset 0 -5px 10px rgba(0,0,0,0.1),
+                0 10px 20px rgba(0,0,0,0.5),
+                0 0 15px rgba(255, 255, 255, 0.1);
+            margin-bottom: 40px;
+            overflow: hidden;
+            animation: slideUp 1s ease-out;
+            transform: rotate(-5deg);
+        }
+
+        .test-body {
+            flex-grow: 1;
+            height: 100%;
+            position: relative;
+        }
+
+        .test-body::after {
+            content: '';
+            position: absolute;
+            left: 20px;
+            top: 50%;
+            transform: translateY(-50%);
+            width: 40px;
+            height: 30px;
+            background: #e0e0e0;
+            border-radius: 50px;
+            box-shadow: inset 0 2px 5px rgba(0,0,0,0.1);
+        }
+
+        .result-window {
+            position: absolute;
+            left: 80px;
+            top: 50%;
+            transform: translateY(-50%);
+            width: 80px;
+            height: 30px;
+            background: #d0d0d0;
+            border-radius: 15px;
+            box-shadow: inset 0 2px 5px rgba(0,0,0,0.2);
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            gap: 10px;
+        }
+
+        .line {
+            width: 6px;
+            height: 20px;
+            background-color: #cc0000;
+            border-radius: 2px;
+            box-shadow: 0 0 2px rgba(200, 0, 0, 0.5);
+        }
+
+        .test-cap {
+            width: 80px;
+            height: 100%;
+            background: #ff69b4;
+            border-radius: 0 30px 30px 0;
+            box-shadow: inset 5px 0 10px rgba(0,0,0,0.1);
+        }
+
+        /* Baby Image Container */
+        .baby-container {
+            width: 90%;
+            max-width: 300px;
+            height: 250px;
+            border-radius: 20px;
+            overflow: hidden;
+            position: relative;
+            box-shadow:
+                0 0 10px #a600ff,
+                0 0 20px #a600ff,
+                0 0 40px #a600ff;
+            border: 3px solid #d48aff;
+            animation: fadeIn 1.5s ease;
+            background: #000;
+        }
+
+        .baby-image {
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+            filter: contrast(1.1) saturate(1.2);
+        }
+
+        /* --- ANIMATIONS --- */
+        @keyframes popIn {
+            0% { opacity: 0; transform: scale(0.5); }
+            100% { opacity: 1; transform: scale(1); }
+        }
+        @keyframes slideUp {
+            0% { opacity: 0; transform: translateY(50px) rotate(-5deg); }
+            100% { opacity: 1; transform: translateY(0) rotate(-5deg); }
+        }
+        @keyframes fadeIn {
+            0% { opacity: 0; }
+            100% { opacity: 1; }
+        }
+
+    </style>
+</head>
+<body>
+
+    <!-- Background Overlay -->
+    <div class="bg-overlay"></div>
+
+    <div id="app">
+        <!-- SCREEN 1: SCANNER -->
+        <div id="scanner-screen" class="screen">
+            
+            <!-- NEW SEMI-TRANSPARENT CARD BLOCK -->
+            <div class="scanner-card">
+                
+                <div class="instruction" id="instruction-text">Hold Finger to Scan</div>
+
+                <!-- Progress Bar moved here -->
+                <div class="progress-container" id="progress-container">
+                    <div class="progress-bar" id="progress-bar"></div>
+                </div>
+
+                <div class="fingerprint-wrapper" id="fingerprint-btn">
+                    <img
+                        src="https://i.ibb.co/FLnD4mQw/Fingerprint-Free-Download-PNG.png"
+                        alt="Fingerprint"
+                        class="fingerprint-img"
+                        id="fingerprint-img"
+                    >
+                    <div class="scan-beam"></div>
+                </div>
+            </div>
+
+        </div>
+
+        <!-- SCREEN 2: RESULT -->
+        <div id="result-screen" class="screen hidden">
+            <h1 class="congrats-text">Congratulations!</h1>
+
+            <!-- CSS Pregnancy Test Stick -->
+            <div class="test-device">
+                <div class="test-body">
+                    <div class="result-window">
+                        <div class="line"></div> <!-- Line 1 -->
+                        <div class="line"></div> <!-- Line 2 -->
+                    </div>
+                </div>
+                <div class="test-cap"></div>
+            </div>
+
+            <!-- Baby Image -->
+            <div class="baby-container">
+                <img
+                    src="https://i.ibb.co/zh4NQ7Cm/human-embryo-inside-body-3d-260nw-638626114-1.jpg"
+                    alt="Baby Scan"
+                    class="baby-image"
+                >
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const fingerprintBtn = document.getElementById('fingerprint-btn');
+        const fingerprintImg = document.getElementById('fingerprint-img');
+        const scannerScreen = document.getElementById('scanner-screen');
+        const resultScreen = document.getElementById('result-screen');
+        const instructionText = document.getElementById('instruction-text');
+        const progressContainer = document.getElementById('progress-container');
+        const progressBar = document.getElementById('progress-bar');
+        const body = document.body;
+
+        let scanTimer = null;
+        let progressInterval = null;
+        let isScanComplete = false;
+
+        const SCAN_DURATION = 2000; // 2 seconds to hold
+        const FADE_DURATION = 800; // 0.8 seconds for fingerprint to disappear
+
+        // --- START SCANNING ---
+        function startScan(e) {
+            if (isScanComplete) return;
+
+            e.preventDefault();
+
+            fingerprintBtn.classList.add('scanning');
+            instructionText.innerText = "Scanning...";
+            progressContainer.style.opacity = '1';
+
+            let progress = 0;
+            clearInterval(progressInterval);
+            progressInterval = setInterval(() => {
+                progress += (100 / (SCAN_DURATION / 100));
+                if (progress > 100) progress = 100;
+                progressBar.style.width = `${progress}%`;
+            }, 100);
+
+            if (navigator.vibrate) {
+                navigator.vibrate(50);
+            }
+
+            scanTimer = setTimeout(() => {
+                finishScan();
+            }, SCAN_DURATION);
+        }
+
+        // --- FINISH SCAN (Scan is locked, transition starts) ---
+        function finishScan() {
+            isScanComplete = true;
+            scanTimer = null;
+            clearInterval(progressInterval);
+            progressBar.style.width = '100%';
+
+            if (navigator.vibrate) {
+                navigator.vibrate([50, 50, 50]);
+            }
+
+            // Stop scanning animation and hide UI elements
+            fingerprintBtn.classList.remove('scanning');
+            // Hide the progress bar container and text gently
+            progressContainer.style.opacity = '0';
+            instructionText.style.opacity = '0';
+
+            // Start fading out the fingerprint
+            fingerprintImg.classList.add('fade-out');
+
+            // Wait for the fade-out to complete before showing results
+            setTimeout(() => {
+                showResult();
+            }, FADE_DURATION);
+        }
+
+        // --- CANCEL SCANNING ---
+        function cancelScan(e) {
+            if (isScanComplete) return; // Cannot cancel after scan is complete
+
+            if (scanTimer) {
+                clearTimeout(scanTimer);
+                scanTimer = null;
+            }
+            clearInterval(progressInterval);
+
+            fingerprintBtn.classList.remove('scanning');
+            instructionText.innerText = "Hold Finger to Scan";
+            progressContainer.style.opacity = '0';
+            progressBar.style.width = '0%';
+        }
+
+        // --- SHOW RESULT ---
+        function showResult() {
+            if (navigator.vibrate) {
+                navigator.vibrate([100, 50, 100]);
+            }
+
+            // Add class to body to show the background overlay
+            body.classList.add('show-overlay');
+
+            // Transition out the scanner screen
+            scannerScreen.style.opacity = '0';
+
+            setTimeout(() => {
+                scannerScreen.classList.add('hidden');
+                resultScreen.classList.remove('hidden');
+            }, 500); // Match CSS opacity transition for screens
+        }
+
+        // --- EVENT LISTENERS ---
+        fingerprintBtn.addEventListener('mousedown', startScan);
+        fingerprintBtn.addEventListener('touchstart', startScan);
+
+        fingerprintBtn.addEventListener('mouseup', cancelScan);
+        fingerprintBtn.addEventListener('mouseleave', cancelScan);
+        fingerprintBtn.addEventListener('touchend', cancelScan);
+        fingerprintBtn.addEventListener('touchcancel', cancelScan);
+    </script>
+
+</body>
+</html>
